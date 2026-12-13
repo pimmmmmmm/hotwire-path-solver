@@ -670,6 +670,13 @@ var pal=[[],[]];
     }
   }
 })();
+var shSpr=(function(){
+  var c=document.createElement('canvas'),x,g;c.width=c.height=64;x=c.getContext('2d');
+  g=x.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,'rgba(22,30,42,1)');g.addColorStop(0.45,'rgba(22,30,42,0.92)');g.addColorStop(0.7,'rgba(22,30,42,0.5)');
+  g.addColorStop(0.88,'rgba(22,30,42,0.14)');g.addColorStop(1,'rgba(22,30,42,0)');
+  x.fillStyle=g;x.fillRect(0,0,64,64);return c;
+})();
 function pill(ctx,txt,x,y,dark){
   ctx.font='600 11px '+SANS;ctx.textBaseline='middle';ctx.textAlign='left';
   var w=ctx.measureText(txt).width+12,h=18,r=9;
@@ -717,14 +724,20 @@ function render(){
   fr.addColorStop(0,'rgba(0,0,0,0)');fr.addColorStop(0.45,'rgba(0,0,0,0.05)');fr.addColorStop(1,'rgba(0,0,0,1)');
   ctx.fillStyle=fr;ctx.fillRect(-W*2,-H*4,W*4,H*8);
   ctx.restore();
-  if(T.surf.length){
-    var sn=T.surf.length/3,sr0=Math.max(3,6.5*ppm),sp3;
-    ctx.fillStyle='rgba(28,36,46,0.028)';ctx.beginPath();
-    for(i=0;i<sn;i+=5){
-      sp3=proj(T.surf[3*i],GY,T.surf[3*i+2]);
-      ctx.moveTo(sp3[0]+sr0,sp3[1]);ctx.arc(sp3[0],sp3[1],sr0,0,TAU);
+  if(T.c){
+    /* cast shadow from a fixed overhead light: each centreline sphere is dropped onto the ground along the light
+       direction as a soft disc. The disc widens and fades with height, so parts near the ground stay tight and
+       dark and the rest spreads into a soft penumbra. Drawn from the centreline, so it is smooth, not speckled. */
+    var shx=0.24,shz=-0.18,hh,rw,q3,cc=T.c,nk=cc.length/4;
+    for(i=0;i<nk;i+=4){
+      hh=cc[4*i+1]-cc[4*i+3]-GY;if(hh<0)hh=0;
+      q3=proj(cc[4*i]+hh*shx,GY,cc[4*i+2]+hh*shz);
+      rw=(cc[4*i+3]*1.05+2.5+0.13*hh)*q3[2]*ppm;
+      ctx.globalAlpha=0.07*Math.exp(-hh/150);
+      ctx.setTransform(dpr,0,0,dpr*ysq,q3[0]*dpr,q3[1]*dpr);
+      ctx.drawImage(shSpr,-rw,-rw,2*rw,2*rw);
     }
-    ctx.fill();
+    ctx.globalAlpha=1;ctx.setTransform(dpr,0,0,dpr,0,0);
   }
 
   /* predicted growth, clay shaded */
