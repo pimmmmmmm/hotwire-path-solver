@@ -45,12 +45,12 @@ h1,h2{margin:0;font-weight:700}
 #scene:active{cursor:grabbing}
 #scene:focus-visible{box-shadow:inset 0 0 0 2px var(--ink)}
 .vlabel{position:absolute;left:12px;top:10px;font-size:12px;color:#3d454c;pointer-events:none}
-.hint{position:absolute;right:12px;bottom:10px;margin:0;font-size:12px;color:#3d454c;pointer-events:none}
+.hint{position:absolute;right:12px;top:10px;text-align:right;margin:0;font-size:12px;color:#3d454c;pointer-events:none}
 </style>
   <section class="viewport" aria-label="3D viewport">
     <canvas id="scene" tabindex="0" role="img" aria-label="Rotatable 3D view: the target form as a wireframe, the fitted wire path, and the predicted fused nylon as a shaded solid. Arrow keys rotate the view."></canvas>
     <span class="vlabel">Perspective</span>
-    <p class="hint">Drag to orbit, double-click to reset</p>
+    <p class="hint">Drag to orbit, drag T2 to move it</p>
   </section>
 
 <style>
@@ -60,6 +60,7 @@ h1,h2{margin:0;font-weight:700}
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .opt{display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer}
 .opt input{margin:0;accent-color:var(--ink);width:15px;height:15px}
+.shapes{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 .sw{display:inline-block;width:10px;height:10px;border:1px solid var(--ink);margin-left:auto}
 .sl{margin-bottom:12px}
 .sl:last-child{margin-bottom:0}
@@ -87,9 +88,39 @@ dd{margin:0;font-variant-numeric:tabular-nums;text-align:right}
   <aside class="side" aria-label="Parameters">
     <section class="blk">
       <h2>Target form</h2>
-      <label class="opt"><input type="radio" name="shape" value="bone" checked>Truss member</label>
-      <label class="opt"><input type="radio" name="shape" value="arch">Arch</label>
-      <label class="opt"><input type="radio" name="shape" value="helix">Helix</label>
+      <div class="shapes">
+        <label class="opt"><input type="radio" name="shape" value="bone" checked>Truss member</label>
+        <label class="opt"><input type="radio" name="shape" value="arch">Arch</label>
+        <label class="opt"><input type="radio" name="shape" value="helix">Helix</label>
+        <label class="opt"><input type="radio" name="shape" value="scurve">S-curve</label>
+        <label class="opt"><input type="radio" name="shape" value="elbow">Elbow</label>
+        <label class="opt"><input type="radio" name="shape" value="ring">Open ring</label>
+        <label class="opt"><input type="radio" name="shape" value="column">Tapered column</label>
+        <label class="opt"><input type="radio" name="shape" value="spiral">Cone spiral</label>
+      </div>
+    </section>
+    <section class="blk">
+      <h2>Shape</h2>
+      <div class="sl">
+        <div class="row"><label for="size">Size</label><output id="sizeOut" for="size">100 %</output></div>
+        <input type="range" id="size" min="60" max="130" step="5" value="100">
+      </div>
+      <div class="sl">
+        <div class="row"><label for="thick">Thickness</label><output id="thickOut" for="thick">100 %</output></div>
+        <input type="range" id="thick" min="60" max="140" step="5" value="100">
+      </div>
+      <div class="sl">
+        <div class="row"><label for="bend">Bend</label><output id="bendOut" for="bend">0 %</output></div>
+        <input type="range" id="bend" min="0" max="100" step="5" value="0">
+      </div>
+    </section>
+    <section class="blk">
+      <h2>Wire terminal T2</h2>
+      <div class="sl">
+        <div class="row"><label for="t2">Position along the form</label><output id="t2Out" for="t2">100 % (far end)</output></div>
+        <input type="range" id="t2" min="25" max="100" step="1" value="100">
+      </div>
+      <p class="note">Drag the T2 marker in the viewport, or use the slider. The wire is fitted from the free end to T2, so anything beyond T2 stays unreached.</p>
     </section>
     <section class="blk">
       <h2>Process</h2>
@@ -168,7 +199,7 @@ try{reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch
 
 /* ---------- growth model (illustrative) ---------- */
 var KG=1.6, IMIN=4, IMAX=14, T0=90, M0=80;
-var state={shape:'bone',dur:90,nyl:80,layers:{target:true,env:true,wire:true},yaw:0.7,pitch:0.4};
+var state={shape:'bone',dur:90,nyl:80,size:100,thick:100,bend:0,t2:1,layers:{target:true,env:true,wire:true},yaw:0.7,pitch:0.4};
 function perAmp(){return KG*Math.sqrt(state.dur/T0)*(state.nyl/M0);}
 
 /* ---------- target forms: centreline + radius, y is up, units mm ---------- */
@@ -178,26 +209,60 @@ var SHAPES={
   arch:{c:function(u){return [-90*Math.cos(Math.PI*u), 90*Math.sin(Math.PI*u)-45, 12*Math.sin(TAU*u)];},
         r:function(u){return 9+11*Math.pow(Math.abs(Math.cos(Math.PI*u)),1.5);}},
   helix:{c:function(u){var a=TAU*1.75*u;return [45*Math.cos(a), -90+180*u, 45*Math.sin(a)];},
-        r:function(u){return 9+8*Math.sin(Math.PI*u);}}
+        r:function(u){return 9+8*Math.sin(Math.PI*u);}},
+  scurve:{c:function(u){return [-95+190*u, 0, 42*Math.sin(TAU*u)];},
+        r:function(u){return 12+5*Math.cos(2*TAU*u);}},
+  elbow:{c:function(u){var f=Math.PI/2*u;return [100*Math.sin(f)-50, 100*Math.cos(f)-50, 0];},
+        r:function(u){return 9+11*u;}},
+  ring:{c:function(u){var a=TAU*0.72*u;return [62*Math.cos(a), -12+24*u, 62*Math.sin(a)];},
+        r:function(u){return 11+3*Math.sin(TAU*u);}},
+  column:{c:function(u){return [0, -95+190*u, 0];},
+        r:function(u){return 24-14*u;}},
+  spiral:{c:function(u){var a=TAU*2.25*u,q=52*(1-0.5*u);return [q*Math.cos(a), -90+180*u, q*Math.sin(a)];},
+        r:function(u){return 11+4*u;}}
 };
 var NC=320, T=null;
 
 function buildTarget(key){
   var S=SHAPES[key], c=new Float32Array(NC*4), k, u, p, r;
   var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,z0=1e9,z1=-1e9;
+  var sz=state.size/100, th=state.thick/100, bk=state.bend/100*(Math.PI/2)/100, R=bk>1e-6?1/bk:0;
+  var mdx=0, mdz=0, sp=new Array(NC);
+  /* spine points: preset, then bend about the vertical axis (x turns into an arc), recentred, then scaled */
   for(k=0;k<NC;k++){
-    u=k/(NC-1); p=S.c(u); r=S.r(u);
-    c[4*k]=p[0];c[4*k+1]=p[1];c[4*k+2]=p[2];c[4*k+3]=r;
-    x0=Math.min(x0,p[0]-r);x1=Math.max(x1,p[0]+r);
-    y0=Math.min(y0,p[1]-r);y1=Math.max(y1,p[1]+r);
-    z0=Math.min(z0,p[2]-r);z1=Math.max(z1,p[2]+r);
+    u=k/(NC-1); p=S.c(u);
+    if(R){
+      var th_=bk*p[0], ox=p[0], oz=p[2];
+      p=[(R-oz)*Math.sin(th_), p[1], R-(R-oz)*Math.cos(th_)];
+      mdx+=(p[0]-ox)/NC; mdz+=(p[2]-oz)/NC;
+    }
+    sp[k]=p;
   }
+  for(k=0;k<NC;k++){
+    u=k/(NC-1); p=sp[k]; r=S.r(u)*sz*th;
+    c[4*k]=(p[0]-mdx)*sz;c[4*k+1]=p[1]*sz;c[4*k+2]=(p[2]-mdz)*sz;c[4*k+3]=r;
+    x0=Math.min(x0,c[4*k]-r);x1=Math.max(x1,c[4*k]+r);
+    y0=Math.min(y0,c[4*k+1]-r);y1=Math.max(y1,c[4*k+1]+r);
+    z0=Math.min(z0,c[4*k+2]-r);z1=Math.max(z1,c[4*k+2]+r);
+  }
+  var bound=0;
+  for(k=0;k<NC;k++)bound=Math.max(bound,Math.sqrt(c[4*k]*c[4*k]+c[4*k+1]*c[4*k+1]+c[4*k+2]*c[4*k+2])+c[4*k+3]);
   function sdf(x,y,z){var m=1e9,dx,dy,dz,d,j;for(j=0;j<NC;j++){dx=x-c[4*j];dy=y-c[4*j+1];dz=z-c[4*j+2];d=Math.sqrt(dx*dx+dy*dy+dz*dz)-c[4*j+3];if(d<m)m=d;}return m;}
   function inside(x,y,z){var j,dx,dy,dz,r2;for(j=0;j<NC;j++){dx=x-c[4*j];dy=y-c[4*j+1];dz=z-c[4*j+2];r2=c[4*j+3];if(dx*dx+dy*dy+dz*dz<r2*r2)return true;}return false;}
   var rnd=rng(11), i, x, y, z, n;
   /* volume samples used by the solver */
-  var inPts=new Float32Array(900*3); n=0;
-  while(n<900){x=x0+rnd()*(x1-x0);y=y0+rnd()*(y1-y0);z=z0+rnd()*(z1-z0);if(inside(x,y,z)){inPts[3*n]=x;inPts[3*n+1]=y;inPts[3*n+2]=z;n++;}}
+  var inPts=new Float32Array(900*3), inU=new Float32Array(900); n=0;
+  while(n<900){
+    x=x0+rnd()*(x1-x0);y=y0+rnd()*(y1-y0);z=z0+rnd()*(z1-z0);
+    if(inside(x,y,z)){
+      inPts[3*n]=x;inPts[3*n+1]=y;inPts[3*n+2]=z;
+      /* where along the spine this sample sits, used when T2 is moved */
+      var bd2=1e18,bj=0,j2,ddx,ddy,ddz,dd2;
+      for(j2=0;j2<NC;j2++){ddx=x-c[4*j2];ddy=y-c[4*j2+1];ddz=z-c[4*j2+2];dd2=ddx*ddx+ddy*ddy+ddz*ddz;if(dd2<bd2){bd2=dd2;bj=j2;}}
+      inU[n]=bj/(NC-1);
+      n++;
+    }
+  }
   /* surface samples for display */
   var sx=[],dirx,diry,dirz,l,q;
   for(k=0;k<NC;k++){
@@ -228,13 +293,13 @@ function buildTarget(key){
       rv[3*(q*NV+v)]=c[4*k]+cr*ex+sr*fx;rv[3*(q*NV+v)+1]=c[4*k+1]+cr*ey+sr*fy;rv[3*(q*NV+v)+2]=c[4*k+2]+cr*ez+sr*fz;
     }
   }
-  return {sdf:sdf,inPts:inPts,surf:surf,mc:mc,mcIn:mcIn,miss:new Uint8Array(surf.length/3),rings:rv,RS:RS,NV:NV,
+  return {sdf:sdf,inPts:inPts,inU:inU,c:c,bound:bound,surf:surf,mc:mc,mcIn:mcIn,miss:new Uint8Array(surf.length/3),rings:rv,RS:RS,NV:NV,
     bbox:[x0,x1,y0,y1,z0,z1]};
 }
 
 /* ---------- elastic net: one wire path through the target volume ---------- */
 var N=56, SIG0=7, SIG1=2.2, ALPHA=0.55;
-var net={p:new Float32Array(N*3),it:0,T:220,running:false,done:false};
+var net={p:new Float32Array(N*3),it:0,T:220,running:false,done:false,pin:null,pts:null};
 var rn=rng(5);
 var cur=new Float32Array(N), want=new Float32Array(N), rad=new Float32Array(N), rneed=new Float32Array(N), arc=new Float32Array(N);
 var env={p:new Float32Array(0),n:new Float32Array(0),over:new Uint8Array(0),count:0,idx:new Int32Array(0),zs:new Float32Array(0),sx:new Float32Array(0),sy:new Float32Array(0),lv:new Uint8Array(0)};
@@ -242,13 +307,65 @@ var seg={ax:new Float32Array(N),ay:new Float32Array(N),az:new Float32Array(N),dx
 var metrics={iou:0,over:0,under:0,len:0};
 var envA=0;
 
-function resetNet(){
-  var b=T.bbox, ex=[b[1]-b[0],b[3]-b[2],b[5]-b[4]], ce=[(b[0]+b[1])/2,(b[2]+b[3])/2,(b[4]+b[5])/2];
-  var a=0; if(ex[1]>ex[a])a=1; if(ex[2]>ex[a])a=2;
-  for(var i=0;i<N;i++){
-    var t=(i/(N-1)-0.5)*0.8*ex[a];
-    net.p[3*i]=ce[0]+(a===0?t:0);net.p[3*i+1]=ce[1]+(a===1?t:0);net.p[3*i+2]=ce[2]+(a===2?t:0);
+/* start chain from the volume samples only: k-means centres, ordered into a short open path (nearest neighbour plus 2-opt) */
+function initChain(pts,ref){
+  var M=pts.length/3,K=N,cx=new Float64Array(K*3),lab=new Int32Array(M),dm=new Float64Array(M),i,j,k,it,s=0,d,bd,bj;
+  for(i=0;i<M;i++)dm[i]=1e18;
+  for(k=0;k<K;k++){
+    cx[3*k]=pts[3*s];cx[3*k+1]=pts[3*s+1];cx[3*k+2]=pts[3*s+2];
+    for(i=0;i<M;i++){d=(pts[3*i]-cx[3*k])*(pts[3*i]-cx[3*k])+(pts[3*i+1]-cx[3*k+1])*(pts[3*i+1]-cx[3*k+1])+(pts[3*i+2]-cx[3*k+2])*(pts[3*i+2]-cx[3*k+2]);if(d<dm[i])dm[i]=d;}
+    bd=-1;for(i=0;i<M;i++)if(dm[i]>bd){bd=dm[i];s=i;}
   }
+  var sum=new Float64Array(K*3),cnt=new Int32Array(K);
+  for(it=0;it<10;it++){
+    sum.fill(0);cnt.fill(0);
+    for(i=0;i<M;i++){
+      bd=1e18;bj=0;
+      for(j=0;j<K;j++){d=(pts[3*i]-cx[3*j])*(pts[3*i]-cx[3*j])+(pts[3*i+1]-cx[3*j+1])*(pts[3*i+1]-cx[3*j+1])+(pts[3*i+2]-cx[3*j+2])*(pts[3*i+2]-cx[3*j+2]);if(d<bd){bd=d;bj=j;}}
+      lab[i]=bj;cnt[bj]++;sum[3*bj]+=pts[3*i];sum[3*bj+1]+=pts[3*i+1];sum[3*bj+2]+=pts[3*i+2];
+    }
+    for(j=0;j<K;j++)if(cnt[j]){cx[3*j]=sum[3*j]/cnt[j];cx[3*j+1]=sum[3*j+1]/cnt[j];cx[3*j+2]=sum[3*j+2]/cnt[j];}
+  }
+  function dist(a,b){return Math.sqrt((cx[3*a]-cx[3*b])*(cx[3*a]-cx[3*b])+(cx[3*a+1]-cx[3*b+1])*(cx[3*a+1]-cx[3*b+1])+(cx[3*a+2]-cx[3*b+2])*(cx[3*a+2]-cx[3*b+2]));}
+  /* greedy path from the centre that is farthest from the middle of the cloud */
+  var mx=0,my=0,mz=0;for(j=0;j<K;j++){mx+=cx[3*j]/K;my+=cx[3*j+1]/K;mz+=cx[3*j+2]/K;}
+  var st=0;bd=-1;for(j=0;j<K;j++){d=(cx[3*j]-mx)*(cx[3*j]-mx)+(cx[3*j+1]-my)*(cx[3*j+1]-my)+(cx[3*j+2]-mz)*(cx[3*j+2]-mz);if(d>bd){bd=d;st=j;}}
+  var used=new Uint8Array(K),path=[st];used[st]=1;
+  for(k=1;k<K;k++){
+    var last=path[path.length-1];bd=1e18;bj=-1;
+    for(j=0;j<K;j++)if(!used[j]){d=dist(last,j);if(d<bd){bd=d;bj=j;}}
+    path.push(bj);used[bj]=1;
+  }
+  var improved=true,pass=0,a,b,c,e,delta,lo,hi,t;
+  while(improved&&pass<60){
+    improved=false;pass++;
+    for(a=0;a<K-1;a++)for(b=a+1;b<K;b++){
+      delta=0;
+      if(a>0)delta+=dist(path[a-1],path[b])-dist(path[a-1],path[a]);
+      if(b<K-1)delta+=dist(path[a],path[b+1])-dist(path[b],path[b+1]);
+      if(delta<-1e-9){lo=a;hi=b;while(lo<hi){t=path[lo];path[lo]=path[hi];path[hi]=t;lo++;hi--;}improved=true;}
+    }
+  }
+  /* the end nearer the reference point becomes node N-1 (T2) */
+  var d0=(cx[3*path[0]]-ref[0])*(cx[3*path[0]]-ref[0])+(cx[3*path[0]+1]-ref[1])*(cx[3*path[0]+1]-ref[1])+(cx[3*path[0]+2]-ref[2])*(cx[3*path[0]+2]-ref[2]);
+  var d1=(cx[3*path[K-1]]-ref[0])*(cx[3*path[K-1]]-ref[0])+(cx[3*path[K-1]+1]-ref[1])*(cx[3*path[K-1]+1]-ref[1])+(cx[3*path[K-1]+2]-ref[2])*(cx[3*path[K-1]+2]-ref[2]);
+  if(d0<d1)path.reverse();
+  for(k=0;k<K;k++){net.p[3*k]=cx[3*path[k]];net.p[3*k+1]=cx[3*path[k]+1];net.p[3*k+2]=cx[3*path[k]+2];}
+}
+
+function resetNet(){
+  var i,kk=Math.round(state.t2*(NC-1)),P2=[T.c[4*kk],T.c[4*kk+1],T.c[4*kk+2]],pts=T.inPts;
+  if(state.t2<0.995){
+    /* T2 moved in: fit only the samples up to T2 and keep the last node on T2 */
+    var keep=[],M0=T.inU.length,j;
+    for(j=0;j<M0;j++)if(T.inU[j]<=state.t2)keep.push(j);
+    pts=new Float32Array(keep.length*3);
+    for(j=0;j<keep.length;j++){pts[3*j]=T.inPts[3*keep[j]];pts[3*j+1]=T.inPts[3*keep[j]+1];pts[3*j+2]=T.inPts[3*keep[j]+2];}
+    net.pin=P2;
+  }else net.pin=null;
+  net.pts=pts;
+  initChain(pts,P2);
+  pinEnd();
   net.it=0;net.done=false;net.running=true;envA=0;rn=rng(5);
   T.miss.fill(0);env.count=0;
   setTiles(null);
@@ -257,9 +374,14 @@ function resetNet(){
   drawChart();
 }
 
+function pinEnd(){
+  if(!net.pin)return;
+  net.p[3*(N-1)]=net.pin[0];net.p[3*(N-1)+1]=net.pin[1];net.p[3*(N-1)+2]=net.pin[2];
+}
+
 function netStep(){
   var p=net.p, sigma=SIG0*Math.pow(SIG1/SIG0,net.it/net.T), inv=1/(2*sigma*sigma), rad3=Math.ceil(sigma*3);
-  var num=new Float64Array(N*3), den=new Float64Array(N), pts=T.inPts, M=pts.length/3;
+  var num=new Float64Array(N*3), den=new Float64Array(N), pts=net.pts, M=pts.length/3;
   var s,q,x,y,z,b,j,d,bd,dx,dy,dz,w,lo,hi,BATCH=520;
   for(s=0;s<BATCH;s++){
     q=((rn()*M)|0)*3;x=pts[q];y=pts[q+1];z=pts[q+2];
@@ -275,6 +397,7 @@ function netStep(){
       p[3*j+2]+=ALPHA*(num[3*j+2]/den[j]-p[3*j+2]);
     }
   }
+  pinEnd();
   net.it++;
 }
 
@@ -295,6 +418,7 @@ function refinePath(its,st0){
       q[3*i]=x+st*gx;q[3*i+1]=y+st*gy;q[3*i+2]=z+st*gz;
     }
     p.set(q);
+    pinEnd();
   }
 }
 
@@ -324,9 +448,20 @@ function extendAndResample(){
     }
     return out;
   }
-  var h=ext(CUT,CUT+6),tl=ext(N-1-CUT,N-7-CUT);
+  /* end nodes of the net tend to pile up and curl; trim until the next six segments run fairly straight */
+  function straight(i,j){
+    var arcL=0,k2,ch;
+    for(k2=Math.min(i,j);k2<Math.max(i,j);k2++)arcL+=Math.hypot(p[3*k2+3]-p[3*k2],p[3*k2+4]-p[3*k2+1],p[3*k2+5]-p[3*k2+2]);
+    ch=Math.hypot(p[3*i]-p[3*j],p[3*i+1]-p[3*j+1],p[3*i+2]-p[3*j+2]);
+    return arcL>1e-6?ch/arcL:1;
+  }
+  var cutH=CUT,cutE=CUT;
+  while(cutH<CUT+8&&straight(cutH,cutH+6)<0.85)cutH++;
+  if(!net.pin)while(cutE<CUT+8&&straight(N-1-cutE,N-7-cutE)<0.85)cutE++;
+  /* a pinned T2 end is kept exactly where it is: no trimming, no extension */
+  var cutT=net.pin?0:cutE,h=ext(cutH,cutH+6),tl=net.pin?[]:ext(N-1-cutE,N-7-cutE);
   for(i=h.length-1;i>=0;i--)pts.push(h[i]);
-  for(i=CUT;i<N-CUT;i++)pts.push([p[3*i],p[3*i+1],p[3*i+2]]);
+  for(i=cutH;i<N-cutT;i++)pts.push([p[3*i],p[3*i+1],p[3*i+2]]);
   for(i=0;i<tl.length;i++)pts.push(tl[i]);
   var cum=[0];
   for(k=1;k<pts.length;k++)cum.push(cum[k-1]+Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1],pts[k][2]-pts[k-1][2]));
@@ -354,6 +489,18 @@ function finishSolve(){
   }
   extendAndResample();
   refinePath(8,1.2);
+  /* if the tip still curls, lay the last two nodes straight along the wire */
+  function straightenEnd(i0,st){
+    var q=net.p,a=i0,b=i0+st,c=i0+2*st,d=i0+3*st,e=i0+4*st,dx=q[3*c]-q[3*e],dy=q[3*c+1]-q[3*e+1],dz=q[3*c+2]-q[3*e+2],l=Math.sqrt(dx*dx+dy*dy+dz*dz)||1,sp=l/2,ux,uy,uz,m,k2;
+    dx/=l;dy/=l;dz/=l;
+    function bad(i,j){ux=q[3*i]-q[3*j];uy=q[3*i+1]-q[3*j+1];uz=q[3*i+2]-q[3*j+2];m=Math.sqrt(ux*ux+uy*uy+uz*uz)||1;return (ux*dx+uy*dy+uz*dz)/m<0.7;}
+    if(bad(a,b)||bad(b,c)){
+      q[3*b]=q[3*c]+dx*sp;q[3*b+1]=q[3*c+1]+dy*sp;q[3*b+2]=q[3*c+2]+dz*sp;
+      q[3*a]=q[3*c]+dx*2*sp;q[3*a+1]=q[3*c+1]+dy*2*sp;q[3*a+2]=q[3*c+2]+dz*2*sp;
+    }
+  }
+  straightenEnd(0,1);
+  if(!net.pin)straightenEnd(N-1,-1);
   arc[0]=0;
   for(i=1;i<N;i++){arc[i]=arc[i-1]+Math.hypot(p[3*i]-p[3*i-3],p[3*i+1]-p[3*i-2],p[3*i+2]-p[3*i-1]);}
   var raw=new Float32Array(N);
@@ -406,7 +553,7 @@ function applyHeating(){
   metrics.iou=both/(both+tOnly+pOnly);metrics.over=pOnly/(both+tOnly);metrics.under=tOnly/(both+tOnly);
   metrics.len=arc[N-1];
   setTiles(true);
-  setStatus('Wire fitted in '+net.T+' steps. Growth predicted for '+state.dur+' s at '+state.nyl+' % nylon.');
+  setStatus('Wire fitted in '+net.T+' steps. Growth predicted for '+state.dur+' s at '+state.nyl+' % nylon.'+(net.pin?' T2 is at '+Math.round(state.t2*100)+' % of the form.':''));
   drawChart();
 }
 
@@ -475,10 +622,12 @@ function buildEnvelope(){
       keep(px+r0*dx,py+r0*dy,pz+r0*dz,dx,dy,dz);
     }
   }
-  l=Math.sqrt(1/seg.il[0]);
-  cap(seg.ax[0],seg.ay[0],seg.az[0],seg.r0[0],-seg.dx[0]/l,-seg.dy[0]/l,-seg.dz[0]/l);
-  var q=N-2;l=Math.sqrt(1/seg.il[q]);
-  cap(net.p[3*(N-1)],net.p[3*(N-1)+1],net.p[3*(N-1)+2],rad[N-1],seg.dx[q]/l,seg.dy[q]/l,seg.dz[q]/l);
+  /* cap directions come from three segments, so a small kink at the very end cannot turn the cap sideways */
+  var pp=net.p,hx=pp[0]-pp[9],hy=pp[1]-pp[10],hz=pp[2]-pp[11],tx_=pp[3*(N-1)]-pp[3*(N-4)],ty_=pp[3*(N-1)+1]-pp[3*(N-4)+1],tz_=pp[3*(N-1)+2]-pp[3*(N-4)+2];
+  l=Math.sqrt(hx*hx+hy*hy+hz*hz)||1;hx/=l;hy/=l;hz/=l;
+  l=Math.sqrt(tx_*tx_+ty_*ty_+tz_*tz_)||1;tx_/=l;ty_/=l;tz_/=l;
+  cap(pp[0],pp[1],pp[2],rad[0],hx,hy,hz);
+  cap(pp[3*(N-1)],pp[3*(N-1)+1],pp[3*(N-1)+2],rad[N-1],tx_,ty_,tz_);
   env.p=new Float32Array(P);env.n=new Float32Array(NR);env.over=new Uint8Array(OV);env.count=OV.length;
   env.idx=new Int32Array(env.count);env.zs=new Float32Array(env.count);env.sx=new Float32Array(env.count);env.sy=new Float32Array(env.count);env.lv=new Uint8Array(env.count);
 }
@@ -515,18 +664,20 @@ function wireColor(i){
 }
 
 var sxA=new Float32Array(0),syA=new Float32Array(0);
+var hud={proj:null,t2:null},t2drag=false;
 function render(){
   if(!VW||!VH)return;
   var ctx=sctx,W=VW,H=VH,i,k,j;
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
   var cyw=Math.cos(state.yaw),syw=Math.sin(state.yaw),cp=Math.cos(state.pitch),sp=Math.sin(state.pitch);
-  var ppm=Math.min(W/262,H/215),cx0=W/2,cy0=H/2+10,D=620;
+  var ppm=Math.min(W/262,H/215)/Math.max(1,T.bound/140),cx0=W/2,cy0=H/2+10,D=620;
   var x1,z1,y2,z2,s,x,y,z;
   function proj(x,y,z){var xx=x*cyw+z*syw,zz=-x*syw+z*cyw,yy=y*cp-zz*sp,z3=y*sp+zz*cp,ss=D/(D-z3);return [cx0+xx*ss*ppm,cy0-yy*ss*ppm,ss];}
+  hud.proj=proj;
 
   /* ground grid */
   ctx.strokeStyle='rgba(40,50,60,0.16)';ctx.lineWidth=1;ctx.beginPath();
-  var GY=-112,g,pa,pb;
+  var GY=Math.min(-112,T.bbox[2]-6),g,pa,pb;
   for(g=-120;g<=120;g+=20){
     pa=proj(g,GY,-120);pb=proj(g,GY,120);ctx.moveTo(pa[0],pa[1]);ctx.lineTo(pb[0],pb[1]);
     pa=proj(-120,GY,g);pb=proj(120,GY,g);ctx.moveTo(pa[0],pa[1]);ctx.lineTo(pb[0],pb[1]);
@@ -607,12 +758,26 @@ function render(){
       ctx.strokeStyle=wireColor(i);ctx.lineWidth=3*pr[i][2];
       ctx.beginPath();ctx.moveTo(pr[i][0],pr[i][1]);ctx.lineTo(pr[i+1][0],pr[i+1][1]);ctx.stroke();
     }
-    [0,N-1].forEach(function(e,n){
-      ctx.beginPath();ctx.arc(pr[e][0],pr[e][1],4.5,0,TAU);ctx.fillStyle='#fff';ctx.fill();
-      ctx.lineWidth=1.5;ctx.strokeStyle='#16181a';ctx.stroke();
-      ctx.font='600 11px '+SANS;ctx.fillStyle='#16181a';ctx.textBaseline='alphabetic';ctx.textAlign='left';
-      ctx.fillText(n?'T2':'T1',pr[e][0]+8,pr[e][1]-7);
-    });
+    ctx.beginPath();ctx.arc(pr[0][0],pr[0][1],4.5,0,TAU);ctx.fillStyle='#fff';ctx.fill();
+    ctx.lineWidth=1.5;ctx.strokeStyle='#16181a';ctx.stroke();
+    ctx.font='600 11px '+SANS;ctx.fillStyle='#16181a';ctx.textBaseline='alphabetic';ctx.textAlign='left';
+    ctx.fillText('T1',pr[0][0]+8,pr[0][1]-7);
+  }
+
+  /* T2 handle: sits on the wire end, or on the spine of the form while it is being dragged */
+  hud.t2=null;
+  if(state.layers.wire||t2drag){
+    var hp,kk=Math.round(state.t2*(NC-1));
+    if(net.done&&!t2drag)hp=proj(net.p[3*(N-1)],net.p[3*(N-1)+1],net.p[3*(N-1)+2]);
+    else hp=proj(T.c[4*kk],T.c[4*kk+1],T.c[4*kk+2]);
+    hud.t2=hp;
+    ctx.beginPath();ctx.arc(hp[0],hp[1],12,0,TAU);
+    ctx.fillStyle=t2drag?'rgba(180,35,44,0.18)':'rgba(255,255,255,0.35)';ctx.fill();
+    ctx.setLineDash([3,3]);ctx.lineWidth=1.2;ctx.strokeStyle=t2drag?'#b4232c':'#16181a';ctx.stroke();ctx.setLineDash([]);
+    ctx.beginPath();ctx.arc(hp[0],hp[1],4.5,0,TAU);ctx.fillStyle='#fff';ctx.fill();
+    ctx.lineWidth=1.5;ctx.strokeStyle='#16181a';ctx.stroke();
+    ctx.font='600 11px '+SANS;ctx.fillStyle='#16181a';ctx.textBaseline='alphabetic';ctx.textAlign='left';
+    ctx.fillText('T2',hp[0]+15,hp[1]-9);
   }
 
   /* scale bar */
@@ -658,14 +823,39 @@ function drawChart(){
 
 /* ---------- interaction ---------- */
 var dragging=false,lx=0,ly=0;
-scene.addEventListener('pointerdown',function(e){dragging=true;lx=e.clientX;ly=e.clientY;try{scene.setPointerCapture(e.pointerId);}catch(_){}});
+function pointerXY(e){var r=scene.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
+function nearT2(e){
+  if(!hud.t2||!state.layers.wire)return false;
+  var q=pointerXY(e);
+  return Math.hypot(q[0]-hud.t2[0],q[1]-hud.t2[1])<(e.pointerType==='touch'?26:16);
+}
+/* T2 follows the spine of the form: take the spine point whose screen position is closest to the pointer */
+function moveT2(e){
+  var q=pointerXY(e),k,bd=1e18,bk=0,pp,d,k0=Math.round(0.25*(NC-1));
+  for(k=k0;k<NC;k++){
+    pp=hud.proj(T.c[4*k],T.c[4*k+1],T.c[4*k+2]);
+    d=(pp[0]-q[0])*(pp[0]-q[0])+(pp[1]-q[1])*(pp[1]-q[1]);
+    if(d<bd){bd=d;bk=k;}
+  }
+  setT2(bk/(NC-1),false);
+}
+scene.addEventListener('pointerdown',function(e){
+  try{scene.setPointerCapture(e.pointerId);}catch(_){}
+  lx=e.clientX;ly=e.clientY;
+  if(nearT2(e)){t2drag=true;return;}
+  dragging=true;
+});
 scene.addEventListener('pointermove',function(e){
-  if(!dragging)return;
+  if(t2drag){moveT2(e);return;}
+  if(!dragging){scene.style.cursor=nearT2(e)?'pointer':'';return;}
   state.yaw+=(e.clientX-lx)*0.009;
   state.pitch=clamp(state.pitch+(e.clientY-ly)*0.008,-1.5,1.5);
   lx=e.clientX;ly=e.clientY;
 });
-function endDrag(){dragging=false;}
+function endDrag(){
+  dragging=false;
+  if(t2drag){t2drag=false;solveSoon(0);}
+}
 scene.addEventListener('dblclick',function(){state.yaw=0.7;state.pitch=0.4;});
 scene.addEventListener('pointerup',endDrag);scene.addEventListener('pointercancel',endDrag);
 scene.addEventListener('keydown',function(e){
@@ -679,11 +869,29 @@ scene.addEventListener('keydown',function(e){
 Array.prototype.forEach.call(document.querySelectorAll('input[data-k]'),function(b){
   b.addEventListener('change',function(){state.layers[b.getAttribute('data-k')]=b.checked;});
 });
+var solveTimer=0,rebuildTimer=0;
+function solveSoon(ms){clearTimeout(solveTimer);solveTimer=setTimeout(function(){resetNet();},reduced?0:(ms==null?250:ms));}
+function rebuildSoon(){clearTimeout(rebuildTimer);rebuildTimer=setTimeout(function(){T=buildTarget(state.shape);resetNet();},reduced?0:220);}
+function setT2(v,solve){
+  state.t2=clamp(Math.round(v*100)/100,0.25,1);
+  if(state.t2>=0.985)state.t2=1;
+  var el=$('t2');el.value=Math.round(state.t2*100);fill(el);
+  $('t2Out').textContent=Math.round(state.t2*100)+' %'+(state.t2>=1?' (far end)':'');
+  if(solve)solveSoon();
+}
 Array.prototype.forEach.call(document.querySelectorAll('input[name="shape"]'),function(b){
   b.addEventListener('change',function(){
     if(!b.checked)return;
-    state.shape=b.value;T=buildTarget(state.shape);resetNet();
+    state.shape=b.value;setT2(1,false);T=buildTarget(state.shape);resetNet();
   });
+});
+$('t2').addEventListener('input',function(e){setT2(+e.target.value/100,true);});
+[['size','Size',' %'],['thick','Thickness',' %'],['bend','Bend',' %']].forEach(function(d){
+  var el=$(d[0]);
+  el.addEventListener('input',function(){
+    state[d[0]]=+el.value;$(d[0]+'Out').textContent=el.value+d[2];fill(el);rebuildSoon();
+  });
+  fill(el);
 });
 $('resolve').addEventListener('click',function(){resetNet();});
 
@@ -692,7 +900,7 @@ var pending=false;
 function scheduleHeating(){if(pending)return;pending=true;requestAnimationFrame(function(){pending=false;applyHeating();});}
 $('dur').addEventListener('input',function(e){state.dur=+e.target.value;$('durOut').textContent=state.dur+' s';fill(e.target);scheduleHeating();});
 $('nyl').addEventListener('input',function(e){state.nyl=+e.target.value;$('nylOut').textContent=state.nyl+' % nylon';fill(e.target);scheduleHeating();});
-fill($('dur'));fill($('nyl'));
+fill($('dur'));fill($('nyl'));fill($('t2'));
 
 $('copy').addEventListener('click',function(){
   var msg=$('copyMsg');
@@ -726,7 +934,9 @@ resizeScene();
 T=buildTarget(state.shape);
 resetNet();
 requestAnimationFrame(frame);
-window.__wp={state:state,net:net,metrics:metrics,resolve:resetNet,pick:function(k){document.querySelector('input[name="shape"][value="'+k+'"]').click();}};
+window.__wp={state:state,net:net,metrics:metrics,resolve:resetNet,pick:function(k){document.querySelector('input[name="shape"][value="'+k+'"]').click();},
+  set:function(o){var k;for(k in o){if(k==='t2')setT2(o[k],false);else state[k]=o[k];}T=buildTarget(state.shape);resetNet();},
+  view:hud,getT:function(){return T;}};
 })();
 
 </script>
