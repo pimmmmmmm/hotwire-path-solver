@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target form to wire path</title>
+<meta name="claude:search" content="An interactive 3D tool that works backwards from a target shape to a hot-wire path and a current profile for fused nylon forms. Pick a form, orbit the viewport, change heating time and nylon share, and read the fit. Light grey CAD-style viewport with a parameter column, like a Rhino and Grasshopper workspace. Inverse design demo.">
+<style>
+/* Plan: a small CAD tool. Grey viewport, white parameter column, hairline rules, system sans at 13px. Ink and one signal red; the wire is the only coloured object. Layout: viewport and profile on the left, parameters on the right; one column on a phone. */
+:root{
+  --ink:#16181a; --muted:#636b73; --line:#d3d7db; --paper:#f4f5f6; --panel:#fff; --signal:#b4232c;
+  --sans:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:13px/1.45 var(--sans);-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+h1,h2{margin:0;font-weight:700}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.bar{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar h1{font-size:14px}
+.bar span{color:var(--muted)}
+.bar .flag{margin-left:auto;font-size:12px}
+.app{display:grid;grid-template-columns:1fr;grid-template-areas:"view" "side" "prof";gap:0}
+@media (min-width:900px){
+  .app{grid-template-columns:minmax(0,1fr) 300px;grid-template-areas:"view side" "prof side";min-height:calc(100vh - 42px)}
+}
+</style>
+<header class="bar">
+  <h1>Wire path solver</h1>
+  <span>Target form in, wire path and current out</span>
+  <span class="flag">Illustrative growth model, not calibrated</span>
+</header>
+
+<div class="app">
+<style>
+.viewport{grid-area:view;position:relative;height:clamp(320px,82vw,560px);background:linear-gradient(#c5cbd1,#eef0f2 70%);border-bottom:1px solid var(--line)}
+@media (min-width:900px){.viewport{height:clamp(420px,66vh,640px)}}
+#scene{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}
+#scene:active{cursor:grabbing}
+#scene:focus-visible{box-shadow:inset 0 0 0 2px var(--ink)}
+.vlabel{position:absolute;left:12px;top:10px;font-size:12px;color:#3d454c;pointer-events:none}
+.hint{position:absolute;right:12px;bottom:10px;margin:0;font-size:12px;color:#3d454c;pointer-events:none}
+</style>
+  <section class="viewport" aria-label="3D viewport">
+    <canvas id="scene" tabindex="0" role="img" aria-label="Rotatable 3D view: the target form as a wireframe, the fitted wire path, and the predicted fused nylon as a shaded solid. Arrow keys rotate the view."></canvas>
+    <span class="vlabel">Perspective</span>
+    <p class="hint">Drag to orbit, double-click to reset</p>
+  </section>
+
+<style>
+.side{grid-area:side;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+.blk{padding:14px 16px;border-bottom:1px solid var(--line)}
+.blk h2{font-size:12px;color:var(--muted);font-weight:400;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.opt{display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer}
+.opt input{margin:0;accent-color:var(--ink);width:15px;height:15px}
+.sw{display:inline-block;width:10px;height:10px;border:1px solid var(--ink);margin-left:auto}
+.sl{margin-bottom:12px}
+.sl:last-child{margin-bottom:0}
+.sl .row{margin-bottom:5px}
+.sl output{font-variant-numeric:tabular-nums}
+input[type=range]{--p:50%;-webkit-appearance:none;appearance:none;display:block;width:100%;height:24px;margin:0;border:1px solid #aab1b8;border-radius:2px;cursor:ew-resize;background:linear-gradient(to right,#c3c9cf var(--p),#eceef0 var(--p))}
+input[type=range]::-webkit-slider-runnable-track{height:22px;background:transparent}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:5px;height:22px;background:var(--ink);border:0;border-radius:0}
+input[type=range]::-moz-range-track{height:22px;background:transparent}
+input[type=range]::-moz-range-thumb{width:5px;height:22px;background:var(--ink);border:0;border-radius:0}
+input:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+dl{margin:0}
+dl>div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #eceef0}
+dl>div:last-child{border-bottom:0}
+dt{color:var(--muted)}
+dd{margin:0;font-variant-numeric:tabular-nums;text-align:right}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.b{background:#fff;border:1px solid #9aa1a8;border-radius:3px;padding:8px 12px;cursor:pointer}
+.b:hover{background:#f0f1f2}
+.b.pri{background:var(--ink);border-color:var(--ink);color:#fff}
+.b.pri:hover{background:#2c3034}
+.note{margin:10px 0 0;color:var(--muted);font-size:12px}
+.status{margin:0;color:var(--muted);font-size:12px;min-height:1.45em}
+</style>
+  <aside class="side" aria-label="Parameters">
+    <section class="blk">
+      <h2>Target form</h2>
+      <label class="opt"><input type="radio" name="shape" value="bone" checked>Truss member</label>
+      <label class="opt"><input type="radio" name="shape" value="arch">Arch</label>
+      <label class="opt"><input type="radio" name="shape" value="helix">Helix</label>
+    </section>
+    <section class="blk">
+      <h2>Process</h2>
+      <div class="sl">
+        <div class="row"><label for="dur">Heating time</label><output id="durOut" for="dur">90 s</output></div>
+        <input type="range" id="dur" min="30" max="240" step="5" value="90">
+      </div>
+      <div class="sl">
+        <div class="row"><label for="nyl">Nylon in mix</label><output id="nylOut" for="nyl">80 % nylon</output></div>
+        <input type="range" id="nyl" min="50" max="100" step="5" value="80">
+      </div>
+    </section>
+    <section class="blk">
+      <h2>Result</h2>
+      <dl>
+        <div><dt>Volume match (IoU)</dt><dd id="mFit">-</dd></div>
+        <div><dt>Wire length</dt><dd id="mLen">-</dd></div>
+        <div><dt>Current range</dt><dd id="mCur">-</dd></div>
+        <div><dt>Overgrown</dt><dd id="mOver">-</dd></div>
+        <div><dt>Undergrown</dt><dd id="mUnder">-</dd></div>
+      </dl>
+      <p class="note">Overgrown is shown in red on the solid, undergrown as blue marks on the wireframe.</p>
+    </section>
+    <section class="blk">
+      <h2>Display</h2>
+      <label class="opt"><input type="checkbox" data-k="target" checked>Target wireframe<i class="sw" style="background:#fff;border-color:#1c3454"></i></label>
+      <label class="opt"><input type="checkbox" data-k="env" checked>Predicted growth<i class="sw" style="background:#e4e0d8"></i></label>
+      <label class="opt"><input type="checkbox" data-k="wire" checked>Wire path<i class="sw" style="background:#d6321a;border-color:#d6321a"></i></label>
+    </section>
+    <section class="blk">
+      <div class="btns">
+        <button type="button" class="b pri" id="resolve">Solve again</button>
+        <button type="button" class="b" id="copy">Copy path as CSV</button>
+      </div>
+      <p class="note" id="copyMsg" aria-live="polite"></p>
+      <p class="status" id="status" aria-live="polite"></p>
+    </section>
+  </aside>
+
+<style>
+.profile{grid-area:prof;padding:14px 16px 20px;background:var(--panel)}
+.profile h2{font-size:12px;color:var(--muted);font-weight:400;margin-bottom:6px}
+#chart{display:block;width:100%;height:170px}
+.legend{margin:6px 0 0;color:var(--muted);font-size:12px;display:flex;gap:16px;flex-wrap:wrap}
+.legend i{display:inline-block;vertical-align:middle;margin-right:6px}
+.legend .l1{width:18px;border-top:2px solid var(--ink)}
+.legend .l2{width:18px;border-top:2px dashed #8a929a}
+.legend .l3{width:8px;height:8px;border-radius:50%;background:var(--signal)}
+.fine{padding:14px 16px 28px;color:var(--muted);font-size:12px;max-width:80ch}
+.fine p{margin:0 0 6px}
+.fine code{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--ink);font-size:11.5px}
+.fine a{color:var(--ink)}
+</style>
+  <section class="profile" aria-label="Heating profile">
+    <h2>Current along the wire</h2>
+    <canvas id="chart" role="img" aria-label="Line chart of the heating current in amps along the wire, with the minimum and maximum limits marked."></canvas>
+    <p class="legend"><span><i class="l1"></i>Set current</span><span><i class="l2"></i>Current the form asks for</span><span><i class="l3"></i>At a limit, form cannot be matched</span></p>
+  </section>
+</div>
+
+<footer class="fine">
+  <p>Model: <code>r = 1.6 mm/A x I x sqrt(t / 90 s) x (nylon / 80 %)</code>, current limited to 4 to 14 A. The path comes from an elastic net fitted to the target volume, then moved onto the medial axis. The constants are placeholders until they are fitted to measured samples.</p>
+  <p>Prototype by Pim Brueren, <a href="https://pimbrueren.com">pimbrueren.com</a></p>
+</footer>
+
+<script>
+(function(){
+'use strict';
+var TAU=Math.PI*2;
+function $(id){return document.getElementById(id);}
+function clamp(v,a,b){return v<a?a:(v>b?b:v);}
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+var reduced=false;
+try{reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){}
+
+/* ---------- growth model (illustrative) ---------- */
+var KG=1.6, IMIN=4, IMAX=14, T0=90, M0=80;
+var state={shape:'bone',dur:90,nyl:80,layers:{target:true,env:true,wire:true},yaw:0.7,pitch:0.4};
+function perAmp(){return KG*Math.sqrt(state.dur/T0)*(state.nyl/M0);}
+
+/* ---------- target forms: centreline + radius, y is up, units mm ---------- */
+var SHAPES={
+  bone:{c:function(u){return [-100+200*u, 20*Math.sin(Math.PI*u), 10*Math.sin(TAU*u)];},
+        r:function(u){return 8+14*Math.pow(1-Math.sin(Math.PI*u),1.5);}},
+  arch:{c:function(u){return [-90*Math.cos(Math.PI*u), 90*Math.sin(Math.PI*u)-45, 12*Math.sin(TAU*u)];},
+        r:function(u){return 9+11*Math.pow(Math.abs(Math.cos(Math.PI*u)),1.5);}},
+  helix:{c:function(u){var a=TAU*1.75*u;return [45*Math.cos(a), -90+180*u, 45*Math.sin(a)];},
+        r:function(u){return 9+8*Math.sin(Math.PI*u);}}
+};
+var NC=320, T=null;
+
+function buildTarget(key){
+  var S=SHAPES[key], c=new Float32Array(NC*4), k, u, p, r;
+  var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,z0=1e9,z1=-1e9;
+  for(k=0;k<NC;k++){
+    u=k/(NC-1); p=S.c(u); r=S.r(u);
+    c[4*k]=p[0];c[4*k+1]=p[1];c[4*k+2]=p[2];c[4*k+3]=r;
+    x0=Math.min(x0,p[0]-r);x1=Math.max(x1,p[0]+r);
+    y0=Math.min(y0,p[1]-r);y1=Math.max(y1,p[1]+r);
+    z0=Math.min(z0,p[2]-r);z1=Math.max(z1,p[2]+r);
+  }
+  function sdf(x,y,z){var m=1e9,dx,dy,dz,d,j;for(j=0;j<NC;j++){dx=x-c[4*j];dy=y-c[4*j+1];dz=z-c[4*j+2];d=Math.sqrt(dx*dx+dy*dy+dz*dz)-c[4*j+3];if(d<m)m=d;}return m;}
+  function inside(x,y,z){var j,dx,dy,dz,r2;for(j=0;j<NC;j++){dx=x-c[4*j];dy=y-c[4*j+1];dz=z-c[4*j+2];r2=c[4*j+3];if(dx*dx+dy*dy+dz*dz<r2*r2)return true;}return false;}
+  var rnd=rng(11), i, x, y, z, n;
+  /* volume samples used by the solver */
+  var inPts=new Float32Array(900*3); n=0;
+  while(n<900){x=x0+rnd()*(x1-x0);y=y0+rnd()*(y1-y0);z=z0+rnd()*(z1-z0);if(inside(x,y,z)){inPts[3*n]=x;inPts[3*n+1]=y;inPts[3*n+2]=z;n++;}}
+  /* surface samples for display */
+  var sx=[],dirx,diry,dirz,l,q;
+  for(k=0;k<NC;k++){
+    for(i=0;i<30;i++){
+      dirx=rnd()+rnd()+rnd()-1.5;diry=rnd()+rnd()+rnd()-1.5;dirz=rnd()+rnd()+rnd()-1.5;
+      l=Math.sqrt(dirx*dirx+diry*diry+dirz*dirz)||1;dirx/=l;diry/=l;dirz/=l;
+      r=c[4*k+3];x=c[4*k]+dirx*r;y=c[4*k+1]+diry*r;z=c[4*k+2]+dirz*r;
+      if(sdf(x,y,z)>-0.7)sx.push(x,y,z);
+    }
+  }
+  var surf=new Float32Array(sx);
+  /* fixed Monte Carlo set for the volume match */
+  var pad=24, M=6000, mc=new Float32Array(M*3), mcIn=new Uint8Array(M);
+  for(i=0;i<M;i++){
+    x=x0-pad+rnd()*(x1-x0+2*pad);y=y0-pad+rnd()*(y1-y0+2*pad);z=z0-pad+rnd()*(z1-z0+2*pad);
+    mc[3*i]=x;mc[3*i+1]=y;mc[3*i+2]=z;mcIn[i]=inside(x,y,z)?1:0;
+  }
+  /* lofted wireframe of the target: rings along the centreline, frames carried along without twist */
+  var RS=46,NV=32,rv=new Float32Array(RS*NV*3),q,v,ka,kb,tx,ty,tz,tl,ex=0,ey=0,ez=0,fx,fy,fz,dd,ang,cr,sr;
+  for(q=0;q<RS;q++){
+    k=Math.round(q*(NC-1)/(RS-1));ka=Math.max(0,k-2);kb=Math.min(NC-1,k+2);
+    tx=c[4*kb]-c[4*ka];ty=c[4*kb+1]-c[4*ka+1];tz=c[4*kb+2]-c[4*ka+2];tl=Math.sqrt(tx*tx+ty*ty+tz*tz)||1;tx/=tl;ty/=tl;tz/=tl;
+    if(q===0){if(Math.abs(ty)<0.9){ex=0;ey=1;ez=0;}else{ex=1;ey=0;ez=0;}}
+    dd=ex*tx+ey*ty+ez*tz;ex-=dd*tx;ey-=dd*ty;ez-=dd*tz;tl=Math.sqrt(ex*ex+ey*ey+ez*ez)||1;ex/=tl;ey/=tl;ez/=tl;
+    fx=ty*ez-tz*ey;fy=tz*ex-tx*ez;fz=tx*ey-ty*ex;
+    for(v=0;v<NV;v++){
+      ang=v*TAU/NV;cr=Math.cos(ang)*c[4*k+3];sr=Math.sin(ang)*c[4*k+3];
+      rv[3*(q*NV+v)]=c[4*k]+cr*ex+sr*fx;rv[3*(q*NV+v)+1]=c[4*k+1]+cr*ey+sr*fy;rv[3*(q*NV+v)+2]=c[4*k+2]+cr*ez+sr*fz;
+    }
+  }
+  return {sdf:sdf,inPts:inPts,surf:surf,mc:mc,mcIn:mcIn,miss:new Uint8Array(surf.length/3),rings:rv,RS:RS,NV:NV,
+    bbox:[x0,x1,y0,y1,z0,z1]};
+}
+
+/* ---------- elastic net: one wire path through the target volume ---------- */
+var N=56, SIG0=7, SIG1=2.2, ALPHA=0.55;
+var net={p:new Float32Array(N*3),it:0,T:220,running:false,done:false};
+var rn=rng(5);
+var cur=new Float32Array(N), want=new Float32Array(N), rad=new Float32Array(N), rneed=new Float32Array(N), arc=new Float32Array(N);
+var env={p:new Float32Array(0),n:new Float32Array(0),over:new Uint8Array(0),count:0,idx:new Int32Array(0),zs:new Float32Array(0),sx:new Float32Array(0),sy:new Float32Array(0),lv:new Uint8Array(0)};
+var seg={ax:new Float32Array(N),ay:new Float32Array(N),az:new Float32Array(N),dx:new Float32Array(N),dy:new Float32Array(N),dz:new Float32Array(N),il:new Float32Array(N),r0:new Float32Array(N),dr:new Float32Array(N)};
+var metrics={iou:0,over:0,under:0,len:0};
+var envA=0;
+
+function resetNet(){
+  var b=T.bbox, ex=[b[1]-b[0],b[3]-b[2],b[5]-b[4]], ce=[(b[0]+b[1])/2,(b[2]+b[3])/2,(b[4]+b[5])/2];
+  var a=0; if(ex[1]>ex[a])a=1; if(ex[2]>ex[a])a=2;
+  for(var i=0;i<N;i++){
+    var t=(i/(N-1)-0.5)*0.8*ex[a];
+    net.p[3*i]=ce[0]+(a===0?t:0);net.p[3*i+1]=ce[1]+(a===1?t:0);net.p[3*i+2]=ce[2]+(a===2?t:0);
+  }
+  net.it=0;net.done=false;net.running=true;envA=0;rn=rng(5);
+  T.miss.fill(0);env.count=0;
+  setTiles(null);
+  if(reduced){while(net.it<net.T)netStep();finishSolve();}
+  else setStatus('Fitting wire path, step 0 of '+net.T);
+  drawChart();
+}
+
+function netStep(){
+  var p=net.p, sigma=SIG0*Math.pow(SIG1/SIG0,net.it/net.T), inv=1/(2*sigma*sigma), rad3=Math.ceil(sigma*3);
+  var num=new Float64Array(N*3), den=new Float64Array(N), pts=T.inPts, M=pts.length/3;
+  var s,q,x,y,z,b,j,d,bd,dx,dy,dz,w,lo,hi,BATCH=520;
+  for(s=0;s<BATCH;s++){
+    q=((rn()*M)|0)*3;x=pts[q];y=pts[q+1];z=pts[q+2];
+    bd=1e18;b=0;
+    for(j=0;j<N;j++){dx=x-p[3*j];dy=y-p[3*j+1];dz=z-p[3*j+2];d=dx*dx+dy*dy+dz*dz;if(d<bd){bd=d;b=j;}}
+    lo=Math.max(0,b-rad3);hi=Math.min(N-1,b+rad3);
+    for(j=lo;j<=hi;j++){w=Math.exp(-(j-b)*(j-b)*inv);num[3*j]+=w*x;num[3*j+1]+=w*y;num[3*j+2]+=w*z;den[j]+=w;}
+  }
+  for(j=0;j<N;j++){
+    if(den[j]>1e-9){
+      p[3*j]+=ALPHA*(num[3*j]/den[j]-p[3*j]);
+      p[3*j+1]+=ALPHA*(num[3*j+1]/den[j]-p[3*j+1]);
+      p[3*j+2]+=ALPHA*(num[3*j+2]/den[j]-p[3*j+2]);
+    }
+  }
+  net.it++;
+}
+
+function refinePath(its,st0){
+  /* move each node across the wire (not along it) uphill on the inscribed radius until it sits on the medial axis */
+  var p=net.p,q=new Float32Array(N*3),it,i,a,b,tx,ty,tz,l,h=0.6,gx,gy,gz,d,st,x,y,z;
+  for(it=0;it<its;it++){
+    st=st0*Math.pow(0.82,it);q.set(p);
+    for(i=0;i<N;i++){
+      a=Math.max(0,i-1);b=Math.min(N-1,i+1);
+      tx=p[3*b]-p[3*a];ty=p[3*b+1]-p[3*a+1];tz=p[3*b+2]-p[3*a+2];
+      l=Math.sqrt(tx*tx+ty*ty+tz*tz)||1;tx/=l;ty/=l;tz/=l;
+      x=p[3*i];y=p[3*i+1];z=p[3*i+2];
+      gx=(T.sdf(x-h,y,z)-T.sdf(x+h,y,z))/(2*h);
+      gy=(T.sdf(x,y-h,z)-T.sdf(x,y+h,z))/(2*h);
+      gz=(T.sdf(x,y,z-h)-T.sdf(x,y,z+h))/(2*h);
+      d=gx*tx+gy*ty+gz*tz;gx-=d*tx;gy-=d*ty;gz-=d*tz;
+      q[3*i]=x+st*gx;q[3*i+1]=y+st*gy;q[3*i+2]=z+st*gz;
+    }
+    p.set(q);
+  }
+}
+
+function extendAndResample(){
+  /* drop the few end nodes that tend to hook, then grow each end straight on until the inscribed radius starts to shrink */
+  var p=net.p,pts=[],i,j,k,CUT=5;
+  function ext(a,b){
+    var tx=p[3*a]-p[3*b],ty=p[3*a+1]-p[3*b+1],tz=p[3*a+2]-p[3*b+2],l=Math.sqrt(tx*tx+ty*ty+tz*tz)||1,out=[];
+    var x=p[3*a],y=p[3*a+1],z=p[3*a+2],rho=-T.sdf(x,y,z),nx,ny,nz,rn,s,kk,gx,gy,gz,d,hh=0.6,dx,dy,dz,l2,hist=[rho],ref,q;
+    tx/=l;ty/=l;tz/=l;
+    for(s=0;s<70;s++){
+      nx=x+tx;ny=y+ty;nz=z+tz;
+      for(kk=0;kk<4;kk++){
+        gx=(T.sdf(nx-hh,ny,nz)-T.sdf(nx+hh,ny,nz))/(2*hh);
+        gy=(T.sdf(nx,ny-hh,nz)-T.sdf(nx,ny+hh,nz))/(2*hh);
+        gz=(T.sdf(nx,ny,nz-hh)-T.sdf(nx,ny,nz+hh))/(2*hh);
+        d=gx*tx+gy*ty+gz*tz;gx-=d*tx;gy-=d*ty;gz-=d*tz;
+        var cs=0.6*Math.pow(0.5,kk);nx+=cs*gx;ny+=cs*gy;nz+=cs*gz;
+      }
+      rn=-T.sdf(nx,ny,nz);
+      hist.push(rn);ref=rn;for(q=Math.max(0,hist.length-7);q<hist.length;q++)if(hist[q]>ref)ref=hist[q];
+      if(rn<ref-1.5)break;
+      dx=nx-x;dy=ny-y;dz=nz-z;l2=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;
+      tx=0.6*tx+0.4*dx/l2;ty=0.6*ty+0.4*dy/l2;tz=0.6*tz+0.4*dz/l2;
+      l2=Math.sqrt(tx*tx+ty*ty+tz*tz)||1;tx/=l2;ty/=l2;tz/=l2;
+      x=nx;y=ny;z=nz;rho=rn;out.push([x,y,z]);
+    }
+    return out;
+  }
+  var h=ext(CUT,CUT+6),tl=ext(N-1-CUT,N-7-CUT);
+  for(i=h.length-1;i>=0;i--)pts.push(h[i]);
+  for(i=CUT;i<N-CUT;i++)pts.push([p[3*i],p[3*i+1],p[3*i+2]]);
+  for(i=0;i<tl.length;i++)pts.push(tl[i]);
+  var cum=[0];
+  for(k=1;k<pts.length;k++)cum.push(cum[k-1]+Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1],pts[k][2]-pts[k-1][2]));
+  var L=cum[cum.length-1],t,f;j=0;
+  for(i=0;i<N;i++){
+    t=i/(N-1)*L;
+    while(j<pts.length-2&&cum[j+1]<t)j++;
+    f=(t-cum[j])/((cum[j+1]-cum[j])||1);f=clamp(f,0,1);
+    p[3*i]=pts[j][0]+f*(pts[j+1][0]-pts[j][0]);
+    p[3*i+1]=pts[j][1]+f*(pts[j+1][1]-pts[j][1]);
+    p[3*i+2]=pts[j][2]+f*(pts[j+1][2]-pts[j][2]);
+  }
+}
+
+function finishSolve(){
+  refinePath(16,3.2);
+  var p=net.p,i,k,tmp=new Float32Array(N*3);
+  for(k=0;k<2;k++){
+    tmp.set(p);
+    for(i=1;i<N-1;i++){
+      p[3*i]=0.5*tmp[3*i]+0.25*(tmp[3*i-3]+tmp[3*i+3]);
+      p[3*i+1]=0.5*tmp[3*i+1]+0.25*(tmp[3*i-2]+tmp[3*i+4]);
+      p[3*i+2]=0.5*tmp[3*i+2]+0.25*(tmp[3*i-1]+tmp[3*i+5]);
+    }
+  }
+  extendAndResample();
+  refinePath(8,1.2);
+  arc[0]=0;
+  for(i=1;i<N;i++){arc[i]=arc[i-1]+Math.hypot(p[3*i]-p[3*i-3],p[3*i+1]-p[3*i-2],p[3*i+2]-p[3*i-1]);}
+  var raw=new Float32Array(N);
+  for(i=0;i<N;i++){raw[i]=Math.max(3,-T.sdf(p[3*i],p[3*i+1],p[3*i+2]));}
+  var wts=[1,2,3,2,1];
+  for(k=0;k<2;k++){
+    var sm=new Float32Array(N);
+    for(i=0;i<N;i++){var a=0,sw=0;for(var o=-2;o<=2;o++){var j=i+o;if(j<0||j>=N)continue;a+=raw[j]*wts[o+2];sw+=wts[o+2];}sm[i]=a/sw;}
+    raw.set(sm);
+  }
+  rneed.set(raw);
+  net.running=false;net.done=true;envA=reduced?1:0;
+  applyHeating();
+}
+
+/* ---------- forward model: wire + current -> fused envelope ---------- */
+function envSdf(x,y,z){
+  var m=1e9,i,t,cx,cy,cz,d,ex,ey,ez;
+  for(i=0;i<N-1;i++){
+    ex=x-seg.ax[i];ey=y-seg.ay[i];ez=z-seg.az[i];
+    t=(ex*seg.dx[i]+ey*seg.dy[i]+ez*seg.dz[i])*seg.il[i];
+    t=t<0?0:(t>1?1:t);
+    cx=ex-t*seg.dx[i];cy=ey-t*seg.dy[i];cz=ez-t*seg.dz[i];
+    d=Math.sqrt(cx*cx+cy*cy+cz*cz)-(seg.r0[i]+t*seg.dr[i]);
+    if(d<m)m=d;
+  }
+  return m;
+}
+
+function applyHeating(){
+  if(!net.done)return;
+  var g=perAmp(),i,p=net.p;
+  for(i=0;i<N;i++){want[i]=rneed[i]/g;cur[i]=clamp(want[i],IMIN,IMAX);rad[i]=g*cur[i];}
+  for(i=0;i<N-1;i++){
+    seg.ax[i]=p[3*i];seg.ay[i]=p[3*i+1];seg.az[i]=p[3*i+2];
+    seg.dx[i]=p[3*i+3]-p[3*i];seg.dy[i]=p[3*i+4]-p[3*i+1];seg.dz[i]=p[3*i+5]-p[3*i+2];
+    seg.il[i]=1/(seg.dx[i]*seg.dx[i]+seg.dy[i]*seg.dy[i]+seg.dz[i]*seg.dz[i]+1e-9);
+    seg.r0[i]=rad[i];seg.dr[i]=rad[i+1]-rad[i];
+  }
+  buildEnvelope();
+  /* undergrown target surface */
+  var ns=T.surf.length/3;
+  for(i=0;i<ns;i++){T.miss[i]=envSdf(T.surf[3*i],T.surf[3*i+1],T.surf[3*i+2])>1.6?1:0;}
+  /* volume match */
+  var both=0,tOnly=0,pOnly=0,M=T.mcIn.length,inP;
+  for(i=0;i<M;i++){
+    inP=envSdf(T.mc[3*i],T.mc[3*i+1],T.mc[3*i+2])<0;
+    if(T.mcIn[i]&&inP)both++;else if(T.mcIn[i])tOnly++;else if(inP)pOnly++;
+  }
+  metrics.iou=both/(both+tOnly+pOnly);metrics.over=pOnly/(both+tOnly);metrics.under=tOnly/(both+tOnly);
+  metrics.len=arc[N-1];
+  setTiles(true);
+  setStatus('Wire fitted in '+net.T+' steps. Growth predicted for '+state.dur+' s at '+state.nyl+' % nylon.');
+  drawChart();
+}
+
+function buildEnvelope(){
+  var P=[],NR=[],OV=[],i,kk,j,nt,t,len,ax_,ay_,az_,ex_,ey_,ez_,e1x,e1y,e1z,e2x,e2y,e2z,r,nphi,ph,cx,cy,cz,nx,ny,nz,qx,qy,qz,l;
+  var rr=rng(21);
+  function keep(qx,qy,qz,nx,ny,nz){
+    if(envSdf(qx,qy,qz)<-0.5)return;
+    P.push(qx,qy,qz);NR.push(nx,ny,nz);OV.push(T.sdf(qx,qy,qz)>1.6?1:0);
+  }
+  for(i=0;i<N-1;i++){
+    len=Math.sqrt(1/seg.il[i]);
+    ax_=seg.dx[i]/len;ay_=seg.dy[i]/len;az_=seg.dz[i]/len;
+    /* any vector not parallel to the axis */
+    if(Math.abs(ay_)<0.9){ex_=0;ey_=1;ez_=0;}else{ex_=1;ey_=0;ez_=0;}
+    e1x=ay_*ez_-az_*ey_;e1y=az_*ex_-ax_*ez_;e1z=ax_*ey_-ay_*ex_;
+    l=Math.sqrt(e1x*e1x+e1y*e1y+e1z*e1z);e1x/=l;e1y/=l;e1z/=l;
+    e2x=ay_*e1z-az_*e1y;e2y=az_*e1x-ax_*e1z;e2z=ax_*e1y-ay_*e1x;
+    nt=Math.max(1,Math.ceil(len/1.6));
+    for(kk=0;kk<nt;kk++){
+      t=(kk+0.5)/nt;
+      cx=seg.ax[i]+t*seg.dx[i];cy=seg.ay[i]+t*seg.dy[i];cz=seg.az[i]+t*seg.dz[i];
+      r=seg.r0[i]+t*seg.dr[i];
+      nphi=Math.max(10,Math.ceil(TAU*r/1.6));
+      for(j=0;j<nphi;j++){
+        ph=(j+((kk&1)?0.5:0))*TAU/nphi;
+        nx=Math.cos(ph)*e1x+Math.sin(ph)*e2x;ny=Math.cos(ph)*e1y+Math.sin(ph)*e2y;nz=Math.cos(ph)*e1z+Math.sin(ph)*e2z;
+        qx=cx+r*nx;qy=cy+r*ny;qz=cz+r*nz;
+        var dd=envSdf(qx,qy,qz);qx-=dd*nx;qy-=dd*ny;qz-=dd*nz;
+        dd=envSdf(qx,qy,qz);qx-=dd*nx;qy-=dd*ny;qz-=dd*nz;
+        if(Math.abs(envSdf(qx,qy,qz))>0.7)continue;
+        var tp=seg.dr[i]/len,mx=nx-tp*ax_,my=ny-tp*ay_,mz=nz-tp*az_,ml=Math.sqrt(mx*mx+my*my+mz*mz)||1;
+        P.push(qx,qy,qz);NR.push(mx/ml,my/ml,mz/ml);OV.push(T.sdf(qx,qy,qz)>1.6?1:0);
+      }
+    }
+  }
+  /* a ring at every interior node, on the average direction, closes the thin wedge that opens on the outside of bends */
+  for(i=1;i<N-1;i++){
+    var l0=Math.sqrt(1/seg.il[i-1]),l1=Math.sqrt(1/seg.il[i]);
+    var bx=seg.dx[i-1]/l0+seg.dx[i]/l1,by=seg.dy[i-1]/l0+seg.dy[i]/l1,bz=seg.dz[i-1]/l0+seg.dz[i]/l1,bl=Math.sqrt(bx*bx+by*by+bz*bz)||1;
+    bx/=bl;by/=bl;bz/=bl;
+    if(Math.abs(by)<0.9){ex_=0;ey_=1;ez_=0;}else{ex_=1;ey_=0;ez_=0;}
+    e1x=by*ez_-bz*ey_;e1y=bz*ex_-bx*ez_;e1z=bx*ey_-by*ex_;
+    l=Math.sqrt(e1x*e1x+e1y*e1y+e1z*e1z);e1x/=l;e1y/=l;e1z/=l;
+    e2x=by*e1z-bz*e1y;e2y=bz*e1x-bx*e1z;e2z=bx*e1y-by*e1x;
+    r=rad[i];nphi=Math.max(10,Math.ceil(TAU*r/1.2));
+    for(j=0;j<nphi;j++){
+      ph=(j+0.25)*TAU/nphi;
+      nx=Math.cos(ph)*e1x+Math.sin(ph)*e2x;ny=Math.cos(ph)*e1y+Math.sin(ph)*e2y;nz=Math.cos(ph)*e1z+Math.sin(ph)*e2z;
+      qx=net.p[3*i]+r*nx;qy=net.p[3*i+1]+r*ny;qz=net.p[3*i+2]+r*nz;
+      var d2=envSdf(qx,qy,qz);qx-=d2*nx;qy-=d2*ny;qz-=d2*nz;
+      d2=envSdf(qx,qy,qz);qx-=d2*nx;qy-=d2*ny;qz-=d2*nz;
+      if(Math.abs(envSdf(qx,qy,qz))>0.7)continue;
+      P.push(qx,qy,qz);NR.push(nx,ny,nz);OV.push(T.sdf(qx,qy,qz)>1.6?1:0);
+    }
+  }
+  /* end caps */
+  function cap(px,py,pz,r0,ox,oy,oz){
+    var n=Math.ceil(TAU*r0*r0/1.5),j,z,sr,ph,ux,uy,uz,vx,vy,vz,wx,wy,wz,L,dx,dy,dz;
+    if(Math.abs(oy)<0.9){ux=0;uy=1;uz=0;}else{ux=1;uy=0;uz=0;}
+    vx=oy*uz-oz*uy;vy=oz*ux-ox*uz;vz=ox*uy-oy*ux;L=Math.sqrt(vx*vx+vy*vy+vz*vz)||1;vx/=L;vy/=L;vz/=L;
+    wx=oy*vz-oz*vy;wy=oz*vx-ox*vz;wz=ox*vy-oy*vx;
+    for(j=0;j<n;j++){
+      z=(j+0.5)/n;sr=Math.sqrt(1-z*z);ph=j*2.399963;
+      dx=z*ox+sr*(Math.cos(ph)*vx+Math.sin(ph)*wx);dy=z*oy+sr*(Math.cos(ph)*vy+Math.sin(ph)*wy);dz=z*oz+sr*(Math.cos(ph)*vz+Math.sin(ph)*wz);
+      keep(px+r0*dx,py+r0*dy,pz+r0*dz,dx,dy,dz);
+    }
+  }
+  l=Math.sqrt(1/seg.il[0]);
+  cap(seg.ax[0],seg.ay[0],seg.az[0],seg.r0[0],-seg.dx[0]/l,-seg.dy[0]/l,-seg.dz[0]/l);
+  var q=N-2;l=Math.sqrt(1/seg.il[q]);
+  cap(net.p[3*(N-1)],net.p[3*(N-1)+1],net.p[3*(N-1)+2],rad[N-1],seg.dx[q]/l,seg.dy[q]/l,seg.dz[q]/l);
+  env.p=new Float32Array(P);env.n=new Float32Array(NR);env.over=new Uint8Array(OV);env.count=OV.length;
+  env.idx=new Int32Array(env.count);env.zs=new Float32Array(env.count);env.sx=new Float32Array(env.count);env.sy=new Float32Array(env.count);env.lv=new Uint8Array(env.count);
+}
+
+/* ---------- readouts ---------- */
+function setStatus(s){$('status').textContent=s;}
+function setTiles(ok){
+  var ids=['mFit','mLen','mCur','mOver','mUnder'];
+  if(!ok){ids.forEach(function(id){$(id).textContent='-';});return;}
+  var mn=1e9,mx=-1e9,i;for(i=0;i<N;i++){mn=Math.min(mn,cur[i]);mx=Math.max(mx,cur[i]);}
+  $('mFit').textContent=Math.round(metrics.iou*100)+' %';
+  $('mLen').textContent=Math.round(metrics.len)+' mm';
+  $('mCur').textContent=mn.toFixed(1)+' to '+mx.toFixed(1)+' A';
+  $('mOver').textContent=Math.round(metrics.over*100)+' %';
+  $('mUnder').textContent=Math.round(metrics.under*100)+' %';
+}
+
+/* ---------- 3D drawing ---------- */
+var scene=$('scene'),sctx=scene.getContext('2d'),VW=0,VH=0,dpr=1;
+var SANS='Helvetica Neue, Helvetica, Arial, sans-serif';
+function sizeCanvas(cv,w,h){
+  dpr=Math.min(2,window.devicePixelRatio||1);
+  cv.width=Math.max(1,Math.round(w*dpr));cv.height=Math.max(1,Math.round(h*dpr));
+}
+function resizeScene(){VW=scene.clientWidth;VH=scene.clientHeight;sizeCanvas(scene,VW,VH);}
+
+var clay=[228,224,216],red=[206,58,50],pal=[[],[]],L0=Math.sqrt(0.45*0.45+0.65*0.65+0.62*0.62),LX=-0.45/L0,LY=0.65/L0,LZ=0.62/L0;
+(function(){for(var lv=0;lv<16;lv++){var f=0.42+0.58*(lv/15);pal[0][lv]='rgb('+Math.round(clay[0]*f)+','+Math.round(clay[1]*f)+','+Math.round(clay[2]*f)+')';pal[1][lv]='rgb('+Math.round(red[0]*f)+','+Math.round(red[1]*f)+','+Math.round(red[2]*f)+')';}})();
+
+function wireColor(i){
+  if(!net.done)return 'rgb(205,50,25)';
+  var t=clamp((cur[i]-IMIN)/(IMAX-IMIN),0,1);
+  return 'rgb('+Math.round(242-t*52)+','+Math.round(168-t*144)+','+Math.round(40-t*2)+')';
+}
+
+var sxA=new Float32Array(0),syA=new Float32Array(0);
+function render(){
+  if(!VW||!VH)return;
+  var ctx=sctx,W=VW,H=VH,i,k,j;
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  var cyw=Math.cos(state.yaw),syw=Math.sin(state.yaw),cp=Math.cos(state.pitch),sp=Math.sin(state.pitch);
+  var ppm=Math.min(W/262,H/215),cx0=W/2,cy0=H/2+10,D=620;
+  var x1,z1,y2,z2,s,x,y,z;
+  function proj(x,y,z){var xx=x*cyw+z*syw,zz=-x*syw+z*cyw,yy=y*cp-zz*sp,z3=y*sp+zz*cp,ss=D/(D-z3);return [cx0+xx*ss*ppm,cy0-yy*ss*ppm,ss];}
+
+  /* ground grid */
+  ctx.strokeStyle='rgba(40,50,60,0.16)';ctx.lineWidth=1;ctx.beginPath();
+  var GY=-112,g,pa,pb;
+  for(g=-120;g<=120;g+=20){
+    pa=proj(g,GY,-120);pb=proj(g,GY,120);ctx.moveTo(pa[0],pa[1]);ctx.lineTo(pb[0],pb[1]);
+    pa=proj(-120,GY,g);pb=proj(120,GY,g);ctx.moveTo(pa[0],pa[1]);ctx.lineTo(pb[0],pb[1]);
+  }
+  ctx.stroke();
+
+  /* predicted growth, clay shaded */
+  if(state.layers.env&&net.done&&env.count){
+    var m=0,nx,ny,nz,nx1,nz1,ny2,nz2,sh,lvl,sz;
+    for(i=0;i<env.count;i++){
+      nx=env.n[3*i];ny=env.n[3*i+1];nz=env.n[3*i+2];
+      nx1=nx*cyw+nz*syw;nz1=-nx*syw+nz*cyw;ny2=ny*cp-nz1*sp;nz2=ny*sp+nz1*cp;
+      if(nz2<-0.1)continue;
+      x=env.p[3*i];y=env.p[3*i+1];z=env.p[3*i+2];
+      x1=x*cyw+z*syw;z1=-x*syw+z*cyw;y2=y*cp-z1*sp;z2=y*sp+z1*cp;s=D/(D-z2);
+      env.sx[i]=cx0+x1*s*ppm;env.sy[i]=cy0-y2*s*ppm;env.zs[i]=z2;
+      sh=Math.max(0,nx1*LX+ny2*LY+nz2*LZ);
+      lvl=Math.min(15,Math.floor((0.15+0.85*sh)*16));
+      env.lv[i]=lvl;env.idx[m++]=i;
+    }
+    var view=env.idx.subarray(0,m),zs=env.zs;
+    view.sort(function(a,b){return zs[a]-zs[b];});
+    sz=Math.max(1.5,1.2*1.6*ppm);
+    ctx.globalAlpha=Math.min(1,envA*1.1);
+    for(k=0;k<m;k++){
+      i=view[k];
+      ctx.fillStyle=pal[env.over[i]][env.lv[i]];
+      ctx.beginPath();ctx.arc(env.sx[i],env.sy[i],sz,0,TAU);ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  }
+
+  /* target as a lofted wireframe, plus dots where it is not reached */
+  if(state.layers.target){
+    var RS=T.RS,NV=T.NV,rg=T.rings,tot=RS*NV;
+    if(sxA.length<tot){sxA=new Float32Array(tot);syA=new Float32Array(tot);}
+    for(i=0;i<tot;i++){
+      x=rg[3*i];y=rg[3*i+1];z=rg[3*i+2];
+      x1=x*cyw+z*syw;z1=-x*syw+z*cyw;y2=y*cp-z1*sp;z2=y*sp+z1*cp;s=D/(D-z2);
+      sxA[i]=cx0+x1*s*ppm;syA[i]=cy0-y2*s*ppm;
+    }
+    ctx.strokeStyle='rgba(28,52,84,0.5)';ctx.lineWidth=0.8;ctx.beginPath();
+    for(k=0;k<RS;k+=2){
+      ctx.moveTo(sxA[k*NV],syA[k*NV]);
+      for(j=1;j<NV;j++)ctx.lineTo(sxA[k*NV+j],syA[k*NV+j]);
+      ctx.closePath();
+    }
+    for(j=0;j<NV;j+=4){
+      ctx.moveTo(sxA[j],syA[j]);
+      for(k=1;k<RS;k++)ctx.lineTo(sxA[k*NV+j],syA[k*NV+j]);
+    }
+    ctx.stroke();
+    if(net.done){
+      var ns=T.surf.length/3,ds;
+      ctx.fillStyle='#1d5fd1';
+      for(i=0;i<ns;i++){
+        if(!T.miss[i])continue;
+        x=T.surf[3*i];y=T.surf[3*i+1];z=T.surf[3*i+2];
+        x1=x*cyw+z*syw;z1=-x*syw+z*cyw;y2=y*cp-z1*sp;z2=y*sp+z1*cp;s=D/(D-z2);
+        ds=Math.max(1.6,1.0*ppm*s);
+        ctx.fillRect(cx0+x1*s*ppm-ds/2,cy0-y2*s*ppm-ds/2,ds,ds);
+      }
+    }
+  }
+
+  /* wire */
+  if(state.layers.wire){
+    var p=net.p,pr=new Array(N);
+    for(i=0;i<N;i++){
+      x=p[3*i];y=p[3*i+1];z=p[3*i+2];
+      x1=x*cyw+z*syw;z1=-x*syw+z*cyw;y2=y*cp-z1*sp;z2=y*sp+z1*cp;s=D/(D-z2);
+      pr[i]=[cx0+x1*s*ppm,cy0-y2*s*ppm,s];
+    }
+    ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.strokeStyle='rgba(255,255,255,0.9)';ctx.lineWidth=6*pr[(N/2)|0][2];ctx.beginPath();
+    ctx.moveTo(pr[0][0],pr[0][1]);for(i=1;i<N;i++)ctx.lineTo(pr[i][0],pr[i][1]);ctx.stroke();
+    for(i=0;i<N-1;i++){
+      ctx.strokeStyle=wireColor(i);ctx.lineWidth=3*pr[i][2];
+      ctx.beginPath();ctx.moveTo(pr[i][0],pr[i][1]);ctx.lineTo(pr[i+1][0],pr[i+1][1]);ctx.stroke();
+    }
+    [0,N-1].forEach(function(e,n){
+      ctx.beginPath();ctx.arc(pr[e][0],pr[e][1],4.5,0,TAU);ctx.fillStyle='#fff';ctx.fill();
+      ctx.lineWidth=1.5;ctx.strokeStyle='#16181a';ctx.stroke();
+      ctx.font='600 11px '+SANS;ctx.fillStyle='#16181a';ctx.textBaseline='alphabetic';ctx.textAlign='left';
+      ctx.fillText(n?'T2':'T1',pr[e][0]+8,pr[e][1]-7);
+    });
+  }
+
+  /* scale bar */
+  var bl=50*ppm;ctx.strokeStyle='rgba(22,24,26,0.75)';ctx.lineWidth=1.25;ctx.beginPath();
+  ctx.moveTo(14,H-18);ctx.lineTo(14+bl,H-18);ctx.moveTo(14,H-22);ctx.lineTo(14,H-14);ctx.moveTo(14+bl,H-22);ctx.lineTo(14+bl,H-14);ctx.stroke();
+  ctx.font='400 11px '+SANS;ctx.fillStyle='rgba(22,24,26,0.8)';ctx.textAlign='left';ctx.fillText('50 mm',14+bl+8,H-14);
+}
+
+/* ---------- heating profile chart ---------- */
+var chart=$('chart'),cctx=chart.getContext('2d');
+function drawChart(){
+  var w=chart.clientWidth,h=chart.clientHeight;if(!w||!h)return;
+  sizeCanvas(chart,w,h);var ctx=cctx;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  var ml=34,mr=10,mt=12,mb=28,pw=w-ml-mr,ph=h-mt-mb,YM=16,i;
+  function Y(a){return mt+ph*(1-a/YM);}
+  ctx.font='400 11px '+SANS;ctx.textBaseline='middle';ctx.lineWidth=1;
+  [0,4,8,12,16].forEach(function(a){
+    ctx.strokeStyle='#e1e4e7';ctx.beginPath();ctx.moveTo(ml,Y(a));ctx.lineTo(w-mr,Y(a));ctx.stroke();
+    ctx.fillStyle='#636b73';ctx.textAlign='right';ctx.fillText(String(a),ml-6,Y(a));
+  });
+  ctx.fillStyle='#636b73';ctx.textAlign='left';ctx.fillText('A',2,mt-2);
+  ctx.setLineDash([4,3]);ctx.strokeStyle='#b4232c';
+  [IMIN,IMAX].forEach(function(a){ctx.beginPath();ctx.moveTo(ml,Y(a));ctx.lineTo(w-mr,Y(a));ctx.stroke();});
+  ctx.setLineDash([]);
+  ctx.fillStyle='#b4232c';ctx.textAlign='right';
+  ctx.fillText('limit '+IMAX+' A',w-mr-2,Y(IMAX)-8);ctx.fillText('limit '+IMIN+' A',w-mr-2,Y(IMIN)+9);
+  if(!net.done){ctx.fillStyle='#636b73';ctx.textAlign='center';ctx.fillText('Solving...',ml+pw/2,mt+ph/2);return;}
+  var L=arc[N-1]||1;function X(s){return ml+pw*s/L;}
+  ctx.setLineDash([3,3]);ctx.strokeStyle='#8a929a';ctx.lineWidth=1.2;ctx.beginPath();
+  for(i=0;i<N;i++){var yy=Y(clamp(want[i],0,YM));if(i)ctx.lineTo(X(arc[i]),yy);else ctx.moveTo(X(arc[i]),yy);}
+  ctx.stroke();ctx.setLineDash([]);
+  ctx.beginPath();ctx.moveTo(X(0),Y(0));for(i=0;i<N;i++)ctx.lineTo(X(arc[i]),Y(cur[i]));ctx.lineTo(X(L),Y(0));ctx.closePath();
+  ctx.fillStyle='rgba(22,24,26,0.06)';ctx.fill();
+  ctx.beginPath();for(i=0;i<N;i++){if(i)ctx.lineTo(X(arc[i]),Y(cur[i]));else ctx.moveTo(X(arc[i]),Y(cur[i]));}
+  ctx.strokeStyle='#16181a';ctx.lineWidth=1.8;ctx.lineJoin='round';ctx.stroke();
+  ctx.fillStyle='#b4232c';
+  for(i=0;i<N;i++){if(Math.abs(want[i]-cur[i])>0.15){ctx.beginPath();ctx.arc(X(arc[i]),Y(cur[i]),2.6,0,TAU);ctx.fill();}}
+  ctx.fillStyle='#636b73';ctx.textBaseline='alphabetic';
+  ctx.textAlign='left';ctx.fillText('0',ml,h-9);
+  ctx.textAlign='center';ctx.fillText('distance along wire, mm',ml+pw/2,h-9);
+  ctx.textAlign='right';ctx.fillText(String(Math.round(L)),w-mr,h-9);
+}
+
+/* ---------- interaction ---------- */
+var dragging=false,lx=0,ly=0;
+scene.addEventListener('pointerdown',function(e){dragging=true;lx=e.clientX;ly=e.clientY;try{scene.setPointerCapture(e.pointerId);}catch(_){}});
+scene.addEventListener('pointermove',function(e){
+  if(!dragging)return;
+  state.yaw+=(e.clientX-lx)*0.009;
+  state.pitch=clamp(state.pitch+(e.clientY-ly)*0.008,-1.5,1.5);
+  lx=e.clientX;ly=e.clientY;
+});
+function endDrag(){dragging=false;}
+scene.addEventListener('dblclick',function(){state.yaw=0.7;state.pitch=0.4;});
+scene.addEventListener('pointerup',endDrag);scene.addEventListener('pointercancel',endDrag);
+scene.addEventListener('keydown',function(e){
+  var k=e.key;
+  if(k==='ArrowLeft'){state.yaw-=0.12;}else if(k==='ArrowRight'){state.yaw+=0.12;}
+  else if(k==='ArrowUp'){state.pitch=clamp(state.pitch+0.08,-1.5,1.5);}else if(k==='ArrowDown'){state.pitch=clamp(state.pitch-0.08,-1.5,1.5);}
+  else return;
+  e.preventDefault();
+});
+
+Array.prototype.forEach.call(document.querySelectorAll('input[data-k]'),function(b){
+  b.addEventListener('change',function(){state.layers[b.getAttribute('data-k')]=b.checked;});
+});
+Array.prototype.forEach.call(document.querySelectorAll('input[name="shape"]'),function(b){
+  b.addEventListener('change',function(){
+    if(!b.checked)return;
+    state.shape=b.value;T=buildTarget(state.shape);resetNet();
+  });
+});
+$('resolve').addEventListener('click',function(){resetNet();});
+
+function fill(el){el.style.setProperty('--p',((el.value-el.min)/(el.max-el.min)*100)+'%');}
+var pending=false;
+function scheduleHeating(){if(pending)return;pending=true;requestAnimationFrame(function(){pending=false;applyHeating();});}
+$('dur').addEventListener('input',function(e){state.dur=+e.target.value;$('durOut').textContent=state.dur+' s';fill(e.target);scheduleHeating();});
+$('nyl').addEventListener('input',function(e){state.nyl=+e.target.value;$('nylOut').textContent=state.nyl+' % nylon';fill(e.target);scheduleHeating();});
+fill($('dur'));fill($('nyl'));
+
+$('copy').addEventListener('click',function(){
+  var msg=$('copyMsg');
+  if(!net.done){msg.textContent='Wait for the solver to finish.';return;}
+  var lines=['x_mm,y_mm,z_mm,current_A  # '+state.dur+' s, '+state.nyl+' % nylon'];
+  for(var i=0;i<N;i++){lines.push(net.p[3*i].toFixed(1)+','+net.p[3*i+1].toFixed(1)+','+net.p[3*i+2].toFixed(1)+','+cur[i].toFixed(2));}
+  var txt=lines.join('\n');
+  try{
+    navigator.clipboard.writeText(txt).then(function(){msg.textContent='Copied '+N+' points.';},function(){msg.textContent='Copy was blocked in this view.';});
+  }catch(err){msg.textContent='Copy was blocked in this view.';}
+});
+
+/* ---------- loop ---------- */
+var last=performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  var dt=Math.min(0.05,(now-last)/1000);last=now;
+  if(!dragging&&!reduced)state.yaw+=dt*0.16;
+  if(net.running){
+    for(var k=0;k<2&&net.it<net.T;k++)netStep();
+    if(net.it>=net.T)finishSolve();else setStatus('Fitting wire path, step '+net.it+' of '+net.T);
+  }
+  if(net.done&&envA<1)envA=Math.min(1,envA+dt/0.7);
+  render();
+}
+
+if(window.ResizeObserver){
+  new ResizeObserver(function(){resizeScene();drawChart();}).observe(scene);
+}else{window.addEventListener('resize',function(){resizeScene();drawChart();});}
+resizeScene();
+T=buildTarget(state.shape);
+resetNet();
+requestAnimationFrame(frame);
+window.__wp={state:state,net:net,metrics:metrics,resolve:resetNet,pick:function(k){document.querySelector('input[name="shape"][value="'+k+'"]').click();}};
+})();
+
+</script>
+</body>
+</html>
